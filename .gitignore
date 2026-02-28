@@ -39,3 +39,8 @@ logs/
 .coverage
 htmlcov/
 .pytest_cache/
+
+# Cursor
+agent-tools/
+agent-transcripts/
+terminals/
