@@ -2,12 +2,14 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 
 from config import Settings
 from routes.analyze import router as analyze_router
+from utils.logger import logger
 
 settings = Settings()
 
@@ -42,6 +44,16 @@ app.add_middleware(
 )
 
 app.include_router(analyze_router, prefix="/api", tags=["analyze"])
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Ensure the system never crashes - return structured 500."""
+    logger.exception("Unhandled exception: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error"},
+    )
 
 
 @app.get("/health")

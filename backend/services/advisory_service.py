@@ -24,17 +24,24 @@ async def fetch_advisory(cca2: str) -> float | None:
             log_api_call("travel_advisory", duration_ms, success=True)
             # Parse response: data.{cca2}.advisory or similar
             api_data = data.get("data", {})
-            country_data = api_data.get(cca2.upper(), {})
+            country_data = api_data.get(cca2.upper(), api_data.get(cca2.lower(), {}))
             if isinstance(country_data, dict):
-                # Some APIs return { "score": 2.5 } or { "advisory": { "score": 2.5 } }
-                score = country_data.get("score")
-                if score is not None:
-                    return float(score)
+                for key in ("score", "level", "risk"):
+                    score = country_data.get(key)
+                    if score is not None:
+                        try:
+                            return float(score)
+                        except (TypeError, ValueError):
+                            pass
                 adv = country_data.get("advisory", {})
                 if isinstance(adv, dict):
-                    score = adv.get("score")
-                    if score is not None:
-                        return float(score)
+                    for key in ("score", "level", "risk"):
+                        score = adv.get(key)
+                        if score is not None:
+                            try:
+                                return float(score)
+                            except (TypeError, ValueError):
+                                pass
             return None
     except Exception as e:
         duration_ms = (time.perf_counter() - start) * 1000
