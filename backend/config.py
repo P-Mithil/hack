@@ -16,7 +16,7 @@ class Settings(BaseSettings):
         env_file=str(_env_path) if _env_path.exists() else ".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        extra="ignore",
     )
 
-    openweather_api_key: str = ""
     redis_url: str = "redis://localhost:6379"

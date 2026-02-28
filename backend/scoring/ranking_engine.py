@@ -8,7 +8,9 @@ from scoring.intelligence_engine import (
     compute_health_score,
     compute_travel_risk_score,
 )
+from scoring.normalization import get_aqi_penalty, get_temperature_penalty
 from scoring.weighting_engine import get_weights
+from utils.logger import log_scoring, log_scoring_debug
 
 
 def _generate_reasoning(
@@ -19,6 +21,9 @@ def _generate_reasoning(
 ) -> str:
     """Generate reasoning referencing at least 2 contributing factors."""
     factors = []
+
+    if metrics.aqi is None:
+        factors.append("Environmental score calculated without AQI due to API limitations")
 
     if metrics.advisory_level is not None:
         if metrics.advisory_level >= 4:
@@ -77,6 +82,17 @@ def rank_countries(
         travel_score = compute_travel_risk_score(metrics)
         health_score = compute_health_score(metrics, pop_min, pop_max)
         env_score = compute_environment_score(metrics)
+
+        # Debug log to verify real values
+        log_scoring_debug(
+            country=metrics.country,
+            temp=metrics.temperature,
+            aqi=metrics.aqi,
+            temp_penalty=get_temperature_penalty(metrics.temperature),
+            aqi_penalty=get_aqi_penalty(metrics.aqi),
+            env_score=env_score,
+            travel_score=travel_score,
+        )
 
         final_score = travel_w * travel_score + health_w * health_score + env_w * env_score
         reasoning = _generate_reasoning(metrics, travel_score, health_score, env_score)

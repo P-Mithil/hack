@@ -8,10 +8,9 @@ import httpx
 
 from models.schemas import CountryMetrics
 from services.advisory_service import fetch_advisory
-from services.aqi_service import fetch_aqi
 from services.cache_service import get_cached, set_cached
-from services.health_service import fetch_health_metrics
-from services.weather_service import fetch_weather
+from services.openmeteo_service import fetch_aqi, fetch_weather
+from services.worldbank_service import fetch_health_metrics
 from utils.logger import log_api_call, log_partial_failure
 
 REST_COUNTRIES_URL = "https://restcountries.com/v3.1/name"
@@ -50,7 +49,6 @@ async def _fetch_country_profile(name: str) -> dict | None:
 
 async def fetch_country_metrics(
     country_name: str,
-    api_key: str,
     redis,
 ) -> tuple[CountryMetrics | None, bool]:
     """
@@ -77,36 +75,46 @@ async def fetch_country_metrics(
 
     lat, lon = latlng[0], latlng[1]
 
-    # Fetch weather, AQI, advisory, health in parallel
     async def _no_advisory():
         return None
 
     async def _no_health():
-        return (None, None)
+        return {"life_expectancy": None, "healthcare_expenditure": None}
 
-    weather_task = fetch_weather(lat, lon, api_key)
-    aqi_task = fetch_aqi(lat, lon, api_key)
+    # Fetch weather, AQI, advisory, health in parallel (Open-Meteo uses REST Countries lat/lon)
+    weather_task = fetch_weather(lat, lon)
+    aqi_task = fetch_aqi(lat, lon)
     advisory_task = fetch_advisory(cca2) if cca2 else _no_advisory()
     health_task = fetch_health_metrics(cca2) if cca2 else _no_health()
 
-    weather, aqi, advisory, health = await asyncio.gather(weather_task, aqi_task, advisory_task, health_task)
+    weather, aqi, advisory, health = await asyncio.gather(
+        weather_task, aqi_task, advisory_task, health_task
+    )
 
-    # Resolve advisory - use default 2 if failed
+    # Resolve advisory and collect warnings
     advisory_level = advisory
-    warnings = []
+    warnings: list[str] = []
     if advisory is None and cca2:
         advisory_level = 2.0
         warnings.append("Travel advisory data unavailable")
+    if aqi is None:
+        warnings.append("AQI data unavailable")
+    if weather is None or not isinstance(weather, dict):
+        warnings.append("Weather data unavailable")
 
-    # Resolve health
-    life_exp, health_pct = (None, None) if not isinstance(health, tuple) else health
+    # Resolve health (worldbank returns dict)
+    if isinstance(health, dict):
+        life_exp = health.get("life_expectancy")
+        health_pct = health.get("healthcare_expenditure")
+    else:
+        life_exp, health_pct = None, None
 
     metrics = CountryMetrics(
         country=name,
         capital=capital,
         population=population,
         region=region,
-        temperature=weather.get("temp") if isinstance(weather, dict) else None,
+        temperature=weather.get("temperature") if isinstance(weather, dict) else None,
         humidity=weather.get("humidity") if isinstance(weather, dict) else None,
         wind_speed=weather.get("wind_speed") if isinstance(weather, dict) else None,
         aqi=aqi,
@@ -124,12 +132,11 @@ async def fetch_country_metrics(
 
 async def fetch_all_countries(
     country_names: list[str],
-    api_key: str,
     redis,
 ) -> list[tuple[CountryMetrics | None, bool]]:
     """
     Fetch metrics for all countries concurrently.
     Returns list of (CountryMetrics | None, from_cache) per country.
     """
-    tasks = [fetch_country_metrics(name, api_key, redis) for name in country_names]
+    tasks = [fetch_country_metrics(name, redis) for name in country_names]
     return await asyncio.gather(*tasks)

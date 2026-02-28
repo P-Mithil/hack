@@ -2,43 +2,31 @@
 
 from models.schemas import CountryMetrics
 from scoring.normalization import (
-    normalize_advisory,
-    normalize_aqi,
+    get_advisory_penalty,
+    get_aqi_penalty,
+    get_temperature_penalty,
     normalize_healthcare_pct,
-    normalize_humidity,
     normalize_life_expectancy,
     normalize_population_dynamic,
-    normalize_temperature,
-    normalize_wind,
 )
+from utils.logger import log_aqi_unavailable_reason
 
 
 def compute_travel_risk_score(metrics: CountryMetrics) -> float:
     """
     Travel Risk Score (0-100). Higher = lower risk.
-    Inputs: temperature extremes, AQI severity, advisory level.
+    Dynamic penalty-based: AQI, temperature extremes, travel advisory.
+    If AQI unavailable: skip AQI penalty (no artificial penalty).
     """
     base = 100.0
-    # Advisory penalty
-    adv_norm = normalize_advisory(metrics.advisory_level)
-    if adv_norm is not None:
-        base = adv_norm  # Use advisory as base (higher adv_norm = better)
-    else:
-        base = 80.0  # Default if missing
+    temp_penalty = get_temperature_penalty(metrics.temperature)
+    aqi_penalty = get_aqi_penalty(metrics.aqi)
+    if metrics.aqi is None:
+        log_aqi_unavailable_reason("AQI penalty skipped")
+    advisory_penalty = get_advisory_penalty(metrics.advisory_level)
 
-    # AQI penalty
-    aqi_norm = normalize_aqi(metrics.aqi)
-    if aqi_norm is not None:
-        base = (base + aqi_norm) / 2
-    else:
-        base = (base + 70) / 2  # Slight penalty for missing
-
-    # Temperature extremes penalty
-    temp_norm = normalize_temperature(metrics.temperature)
-    if temp_norm is not None:
-        base = (base + temp_norm) / 2
-
-    return min(100, max(0, base))
+    raw_score = base + temp_penalty + aqi_penalty + advisory_penalty
+    return min(100.0, max(0.0, raw_score))
 
 
 def compute_health_score(
@@ -64,33 +52,50 @@ def compute_health_score(
             weight_sum += w
 
     if weight_sum == 0:
-        return 50.0
+        return 0.0
     return min(100, max(0, total / weight_sum))
 
 
 def compute_environment_score(metrics: CountryMetrics) -> float:
     """
     Environmental Stability Score (0-100).
-    Inputs: AQI, wind speed (volatility), humidity.
+    Uses: AQI, temp deviation, wind, humidity.
+    When AQI unavailable: exclude from weighting, redistribute proportionally across
+    temp (0.2), wind (0.2), humidity (0.2). No artificial penalty or boost.
     """
-    aqi_norm = normalize_aqi(metrics.aqi)
-    wind_norm = normalize_wind(metrics.wind_speed)
-    humidity_norm = normalize_humidity(metrics.humidity)
+    def _clamp(v: float, lo: float = 0, hi: float = 100) -> float:
+        return max(lo, min(hi, v))
 
-    # 0.5 * aqi + 0.25 * (100 - wind) + 0.25 * humidity_stability
     total = 0.0
     weight_sum = 0.0
 
-    if aqi_norm is not None:
-        total += 0.5 * aqi_norm
-        weight_sum += 0.5
-    if wind_norm is not None:
-        total += 0.25 * wind_norm  # wind_norm already inverse (high wind = low score)
-        weight_sum += 0.25
-    if humidity_norm is not None:
-        total += 0.25 * humidity_norm
-        weight_sum += 0.25
+    # AQI stability (0-500 -> 0-100, higher AQI = lower stability)
+    if metrics.aqi is not None:
+        normalized_aqi = (metrics.aqi / 500) * 100
+        aqi_stability = _clamp(100 - normalized_aqi)
+        total += 0.4 * aqi_stability
+        weight_sum += 0.4
+    else:
+        log_aqi_unavailable_reason("redistributing environmental weights")
+
+    # Temp stability (22C ideal)
+    if metrics.temperature is not None:
+        temp_stability = _clamp(100 - abs(metrics.temperature - 22) * 4)
+        total += 0.2 * temp_stability
+        weight_sum += 0.2
+
+    # Wind stability (0-20 m/s)
+    if metrics.wind_speed is not None:
+        wind_stability = _clamp(100 - metrics.wind_speed * 5)
+        total += 0.2 * wind_stability
+        weight_sum += 0.2
+
+    # Humidity stability (50 ideal)
+    if metrics.humidity is not None:
+        humidity_stability = _clamp(100 - abs(metrics.humidity - 50) * 1.5)
+        total += 0.2 * humidity_stability
+        weight_sum += 0.2
 
     if weight_sum == 0:
-        return 50.0
-    return min(100, max(0, total / weight_sum))
+        return 0.0
+    return _clamp(total / weight_sum)

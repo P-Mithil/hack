@@ -9,6 +9,7 @@ from redis.asyncio import Redis
 
 from config import Settings
 from routes.analyze import router as analyze_router
+from routes.test_aqi import router as test_aqi_router
 from utils.logger import logger
 
 settings = Settings()
@@ -43,7 +44,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(analyze_router, prefix="/api", tags=["analyze"])
+app.include_router(analyze_router, prefix="/api")
+app.include_router(test_aqi_router, prefix="/api")
 
 
 @app.exception_handler(Exception)

@@ -5,14 +5,12 @@ import time
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from config import Settings
 from models.schemas import AnalyzeRequest, AnalyzeResponse, AnalyzeMetadata
 from scoring.ranking_engine import rank_countries
 from services.country_service import fetch_all_countries
 from utils.logger import log_scoring
 
 router = APIRouter()
-settings = Settings()
 
 
 @router.post("/analyze", response_model=AnalyzeResponse)
@@ -23,10 +21,9 @@ async def analyze(req: Request, body: AnalyzeRequest):
     """
     start = time.perf_counter()
     redis = req.app.state.redis
-    api_key = settings.openweather_api_key
 
     # Fetch all countries concurrently
-    results = await fetch_all_countries(body.countries, api_key, redis)
+    results = await fetch_all_countries(body.countries, redis)
 
     # Check for invalid countries (not found in REST Countries)
     invalid = [

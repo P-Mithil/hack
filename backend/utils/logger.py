@@ -42,6 +42,33 @@ def log_scoring(country: str, **scores: float) -> None:
     logger.info("Scoring | country=%s | %s", country, " | ".join(f"{k}={v:.2f}" for k, v in scores.items()))
 
 
+def log_scoring_debug(
+    country: str,
+    temp: float | None,
+    aqi: float | None,
+    temp_penalty: float,
+    aqi_penalty: float,
+    env_score: float,
+    travel_score: float,
+) -> None:
+    """Debug log for verifying real values per country."""
+    logger.info(
+        "Scoring DEBUG | country=%s | Temp=%s | AQI=%s | TempPenalty=%s | AQIPenalty=%s | EnvScore=%.1f | TravelScore=%.1f",
+        country,
+        temp if temp is not None else "None",
+        aqi if aqi is not None else "None",
+        temp_penalty,
+        aqi_penalty,
+        env_score,
+        travel_score,
+    )
+
+
 def log_partial_failure(service: str, country: str, error: str) -> None:
     """Log partial failure (API returned error, using fallback)."""
     logger.warning("Partial failure | service=%s | country=%s | error=%s", service, country, error)
+
+
+def log_aqi_unavailable_reason(message: str) -> None:
+    """Log AQI unavailable or weight redistribution."""
+    logger.info("AQI unavailable – %s", message)

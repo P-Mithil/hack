@@ -85,3 +85,56 @@ def normalize_humidity(humidity: float | None) -> float | None:
     # Distance from 50: 50 = best
     diff = abs(humidity - 50)
     return max(0, 100 - diff * 2)
+
+
+# --- Travel risk penalty helpers (additive from base 100) ---
+
+
+def get_temperature_penalty(temp: float | None) -> float:
+    """
+    Temperature penalty for travel risk.
+    temp < 0 or > 40 → -20; 0-10 or 30-40 → -10; 10-30 → 0.
+    Returns 0 if temp is None.
+    """
+    if temp is None:
+        return 0.0
+    if temp < 0 or temp > 40:
+        return -20.0
+    if 10 <= temp <= 30:
+        return 0.0
+    return -10.0  # 0-10 or 30-40
+
+
+def get_aqi_penalty(aqi: float | None) -> float:
+    """
+    AQI penalty for travel risk.
+    AQI <= 50 → 0; 51-100 → -10; 101-150 → -25; > 150 → -40.
+    Returns 0 if aqi is None.
+    """
+    if aqi is None:
+        return 0.0
+    if aqi <= 50:
+        return 0.0
+    if aqi <= 100:
+        return -10.0
+    if aqi <= 150:
+        return -25.0
+    return -40.0
+
+
+def get_advisory_penalty(level: float | None) -> float:
+    """
+    Advisory penalty for travel risk.
+    Map API level (0-5) to 1-4: Level 1 → 0, Level 2 → -15, Level 3 → -35, Level 4 → -60.
+    Returns 0 if level is None.
+    """
+    if level is None:
+        return 0.0
+    # Map 0-5 to 1-4 for penalty lookup
+    if level <= 1.5:
+        return 0.0
+    if level <= 2.5:
+        return -15.0
+    if level <= 3.5:
+        return -35.0
+    return -60.0
